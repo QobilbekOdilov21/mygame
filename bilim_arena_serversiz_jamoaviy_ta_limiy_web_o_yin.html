@@ -1,0 +1,2210 @@
+<!DOCTYPE html>
+<html lang="uz" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BILIM ARENA — Jamoaviy Ta'limiy Jang (Serverless Multiplayer)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS for Serverless WebRTC P2P Multiplayer -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- QRCodeJS for easy room sharing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        arena: {
+                            bg: '#040711',
+                            surface: '#0A1022',
+                            card: '#101935',
+                            cyan: '#00F0FF',
+                            gold: '#F59E0B',
+                            emerald: '#10B981',
+                            rose: '#F43F5E',
+                            purple: '#A855F7'
+                        }
+                    },
+                    boxShadow: {
+                        'cyan-glow': '0 0 25px rgba(0, 240, 255, 0.3)',
+                        'gold-glow': '0 0 25px rgba(245, 158, 11, 0.3)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Kiber-minimalist orqa fon va animatsiyalar */
+        body {
+            background-color: #040711;
+            background-image: 
+                radial-gradient(circle at 15% 15%, rgba(0, 240, 255, 0.08) 0%, transparent 40%),
+                radial-gradient(circle at 85% 85%, rgba(245, 158, 11, 0.08) 0%, transparent 40%),
+                linear-gradient(to right, rgba(0, 240, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(0, 240, 255, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+        }
+
+        .glass-panel {
+            background: rgba(10, 16, 34, 0.85);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(51, 65, 85, 0.65);
+        }
+
+        @keyframes pulseLaser {
+            0%, 100% { filter: drop-shadow(0 0 6px rgba(0, 240, 255, 0.6)); }
+            50% { filter: drop-shadow(0 0 18px rgba(0, 240, 255, 1)); }
+        }
+        .laser-pulse {
+            animation: pulseLaser 2s infinite ease-in-out;
+        }
+
+        @keyframes shakeHit {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-8px) rotate(-1deg); }
+            40% { transform: translateX(8px) rotate(1deg); }
+            60% { transform: translateX(-5px); }
+            80% { transform: translateX(5px); }
+        }
+        .hit-shake {
+            animation: shakeHit 0.45s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.92) translateY(12px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .pop-in {
+            animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Arqon tortish va qal'a energetik nuri */
+        .tug-bar-transition {
+            transition: width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #040711; }
+        ::-webkit-scrollbar-thumb { background: #1E293B; border-radius: 99px; }
+        ::-webkit-scrollbar-thumb:hover { background: #00F0FF; }
+    </style>
+</head>
+<body class="text-slate-100 font-sans min-h-screen flex flex-col overflow-x-hidden selection:bg-arena-cyan selection:text-arena-bg">
+
+    <!-- Toast Xabarnomalar Konteyneri (alert() o'rniga) -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2.5 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+
+    <!-- Yuqori Navigatsiya Paneli -->
+    <header class="glass-panel sticky top-0 z-40 border-b border-slate-800/80 px-4 sm:px-8 py-3.5">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+            <!-- Logo -->
+            <div onclick="showScreen('home')" class="flex items-center gap-3 cursor-pointer group">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-arena-cyan to-blue-600 flex items-center justify-center shadow-cyan-glow group-hover:scale-105 transition">
+                    <i class="fa-solid fa-shield-halved text-arena-bg text-xl font-black"></i>
+                </div>
+                <div>
+                    <h1 class="font-black text-lg sm:text-xl tracking-tight text-white leading-none">
+                        BILIM <span class="text-arena-cyan">ARENA</span>
+                    </h1>
+                    <p class="text-[10px] sm:text-[11px] text-amber-400 font-semibold uppercase tracking-widest mt-0.5">
+                        Jamoaviy Jang • Serverless P2P
+                    </p>
+                </div>
+            </div>
+
+            <!-- O'ng taraf boshqaruv tugmalari -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button onclick="showScreen('editor')" class="px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs sm:text-sm font-semibold text-cyan-300 transition flex items-center gap-2" title="O'z savollaringizni yarating">
+                    <i class="fa-solid fa-pen-to-square"></i>
+                    <span class="hidden md:inline">Savol Tuzuvchi</span>
+                </button>
+
+                <button onclick="toggleHelpModal(true)" class="px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs sm:text-sm font-semibold text-amber-400 transition flex items-center gap-2" title="GitHub Pages va o'yin qo'llanmasi">
+                    <i class="fa-brands fa-github"></i>
+                    <span class="hidden sm:inline">Qo'llanma</span>
+                </button>
+
+                <button id="sound-toggle-btn" onclick="toggleAudio()" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-arena-cyan flex items-center justify-center transition" title="Ovozni yoqish/o'chirish">
+                    <i id="sound-icon" class="fa-solid fa-volume-high"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ASOSIY KONTENT MAYDONI -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+        <!-- =========================================================
+             1. BOSH SAHIFA (REJIM TANLASH VA KIRISH)
+        ========================================================== -->
+        <section id="screen-home" class="screen-view pop-in space-y-8">
+            <!-- Hero Banner -->
+            <div class="glass-panel rounded-3xl p-6 sm:p-10 border border-cyan-500/20 relative overflow-hidden text-center">
+                <div class="absolute -top-24 -left-24 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -bottom-24 -right-24 w-64 h-64 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-cyan-500/10 text-arena-cyan border border-cyan-500/30 mb-4">
+                    <span class="w-2 h-2 rounded-full bg-arena-cyan animate-ping"></span>
+                    100% Serversiz • GitHub Pages Tayyor • Real-Vaqt Jamoaviy Jang
+                </span>
+
+                <h2 class="text-3xl sm:text-5xl font-black text-white tracking-tight max-w-3xl mx-auto leading-tight">
+                    Bilim — Eng Kuchli Qurol! <br>
+                    <span class="bg-gradient-to-r from-arena-cyan via-blue-400 to-amber-400 bg-clip-text text-transparent">Jamoangiz Bilan G'alaba Qozoning</span>
+                </h2>
+
+                <p class="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto mt-4 leading-relaxed">
+                    Hech qanday server yoki ro'yxatdan o'tishsiz! Do'stlaringiz yoki sinfdoshlaringiz bilan jamoalarga bo'linib, real vaqtda savol-javob jangida qatnashing.
+                </p>
+
+                <!-- Tayyor URL savol to'plami yuklangan bo'lsa bildirishnoma -->
+                <div id="shared-quiz-banner" class="hidden mt-5 max-w-xl mx-auto p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs sm:text-sm flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-sparkles text-amber-400"></i>
+                    <span>Havola orqali maxsus savollar to'plami yuklandi!</span>
+                </div>
+            </div>
+
+            <!-- 2 TA ASOSIY O'YIN REJIMI KARTOCHKALARI -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- 1-REJIM: ONLAYN P2P JAMOAVIY XONA -->
+                <div class="glass-panel rounded-3xl p-6 sm:p-8 border border-cyan-500/30 hover:border-arena-cyan transition flex flex-col justify-between relative overflow-hidden group">
+                    <div class="absolute right-0 top-0 w-32 h-32 bg-cyan-500/10 rounded-bl-full pointer-events-none"></div>
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="px-3 py-1 rounded-xl bg-cyan-500/15 text-arena-cyan text-xs font-extrabold uppercase tracking-wider">
+                                <i class="fa-solid fa-satellite-dish mr-1.5"></i> 1-Rejim • Onlayn P2P
+                            </span>
+                            <span class="text-xs text-slate-400 font-mono">WebRTC / PeerJS</span>
+                        </div>
+                        <h3 class="text-2xl font-extrabold text-white group-hover:text-arena-cyan transition">
+                            Onlayn Jamoaviy Xona
+                        </h3>
+                        <p class="text-slate-400 text-sm mt-2 leading-relaxed">
+                            O'qituvchi yoki sardor xona yaratadi va <b>6 xonali kod</b> yoki <b>QR-kod</b> oladi. Boshqa o'quvchilar o'z telefon yoki noutbuklaridan ulanib, jamoalarga bo'linib bellashadi!
+                        </p>
+
+                        <!-- Tezkor ulanish paneli -->
+                        <div class="mt-6 space-y-4">
+                            <div class="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+                                <label class="block text-xs font-bold text-slate-400 uppercase">Xonaga kod bilan qo'shilish:</label>
+                                <div class="flex flex-col sm:flex-row gap-2.5">
+                                    <input type="text" id="join-player-name" placeholder="Ismingiz (masalan: Azizbek)" maxlength="18" class="flex-1 px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-arena-cyan">
+                                    <input type="text" id="join-room-code" placeholder="KOD (6 belgi)" maxlength="6" class="w-full sm:w-36 px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-sm font-mono font-bold uppercase text-center text-arena-cyan placeholder-slate-600 focus:outline-none focus:border-arena-cyan">
+                                </div>
+                                <button onclick="joinP2PRoom()" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-arena-cyan font-bold text-sm transition flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-right-to-bracket"></i> Mavjud Xonaga Kirish
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-5 pt-5 border-t border-slate-800/80">
+                        <button onclick="openHostSetup()" class="w-full py-3.5 rounded-xl bg-arena-cyan hover:bg-cyan-300 text-arena-bg font-black text-sm sm:text-base transition shadow-cyan-glow flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-plus-circle"></i> Yangi Jamoaviy Xona Yaratish (Sardor / O'qituvchi)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2-REJIM: BIR EKRANDA JAMOAVIY JANG (LOCAL SMART-DOSKA) -->
+                <div class="glass-panel rounded-3xl p-6 sm:p-8 border border-amber-500/30 hover:border-arena-gold transition flex flex-col justify-between relative overflow-hidden group">
+                    <div class="absolute right-0 top-0 w-32 h-32 bg-amber-500/10 rounded-bl-full pointer-events-none"></div>
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="px-3 py-1 rounded-xl bg-amber-500/15 text-arena-gold text-xs font-extrabold uppercase tracking-wider">
+                                <i class="fa-solid fa-chalkboard-user mr-1.5"></i> 2-Rejim • Lokal Sinf Doskasi
+                            </span>
+                            <span class="text-xs text-slate-400 font-mono">Offline / 1 Ekran</span>
+                        </div>
+                        <h3 class="text-2xl font-extrabold text-white group-hover:text-arena-gold transition">
+                            Bir Ekranda Jamoaviy Jang
+                        </h3>
+                        <p class="text-slate-400 text-sm mt-2 leading-relaxed">
+                            Internet cheklangan bo'lsa yoki sinf doskasida (proyektorda) o'ynash uchun! <b>2 tadan 4 tagacha jamoa</b> bitta ekranda tezkor tugmalar yoki klaviatura yordamida qal'a uchun jang qiladi.
+                        </p>
+
+                        <div class="mt-6 grid grid-cols-2 gap-3">
+                            <div class="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800">
+                                <div class="text-amber-400 font-bold text-sm mb-1"><i class="fa-solid fa-bolt mr-1"></i>Tezkor Reaksiya</div>
+                                <p class="text-xs text-slate-400">Savol chiqqanda qaysi jamoa birinchi tugmani bossa, o'sha javob beradi!</p>
+                            </div>
+                            <div class="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800">
+                                <div class="text-cyan-400 font-bold text-sm mb-1"><i class="fa-solid fa-keyboard mr-1"></i>Klaviatura & Sensor</div>
+                                <p class="text-xs text-slate-400">Sensorli ekran yoki 1, 2, 3, 4 klaviatura tugmalari bilan boshqarish.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-5 pt-5 border-t border-slate-800/80">
+                        <button onclick="openLocalSetup()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm sm:text-base transition shadow-gold-glow flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-swords"></i> Bir Ekranda O'yinni Boshlash
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             2. O'YIN SOZLAMALARI VA LOBBI (HOST / LOCAL SETUP)
+        ========================================================== -->
+        <section id="screen-setup" class="screen-view hidden pop-in space-y-6">
+            <div class="flex items-center justify-between">
+                <button onclick="leaveToHome()" class="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white text-xs sm:text-sm font-semibold transition">
+                    <i class="fa-solid fa-arrow-left mr-1.5"></i> Orqaga
+                </button>
+                <span id="setup-mode-badge" class="px-3.5 py-1.5 rounded-full bg-cyan-500/15 text-arena-cyan border border-cyan-500/30 text-xs font-bold uppercase">
+                    Onlayn P2P Lobbi
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Chap ustun: O'yin parametrlari -->
+                <div class="lg:col-span-2 glass-panel rounded-3xl p-6 border border-slate-800 space-y-6">
+                    <div>
+                        <h2 class="text-2xl font-extrabold text-white">Jang Sozlamalari</h2>
+                        <p class="text-slate-400 text-sm mt-1">Ta'limiy yo'nalish, jamoalar tarkibi va jang qoidalarini belgilang.</p>
+                    </div>
+
+                    <!-- Fan tanlash -->
+                    <div class="space-y-2.5">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-arena-cyan">1. Ta'limiy fan yoki savollar to'plami:</label>
+                        <div id="subject-selector" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <!-- JS orqali to'ldiriladi -->
+                        </div>
+                    </div>
+
+                    <!-- Savollar soni va Vaqt -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Savollar soni</label>
+                            <select id="setup-question-count" class="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white font-semibold focus:outline-none focus:border-arena-cyan">
+                                <option value="5">5 ta savol (Tezkor)</option>
+                                <option value="8" selected>8 ta savol (Standart)</option>
+                                <option value="12">12 ta savol (Katta jang)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Har bir savol vaqti</label>
+                            <select id="setup-time-limit" class="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white font-semibold focus:outline-none focus:border-arena-cyan">
+                                <option value="15">15 soniya (Super tezkor)</option>
+                                <option value="20" selected>20 soniya (Optimal)</option>
+                                <option value="30">30 soniya (O'ylash uchun)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Jamoalar soni</label>
+                            <select id="setup-team-count" onchange="updateTeamSetupCards()" class="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white font-semibold focus:outline-none focus:border-arena-cyan">
+                                <option value="2" selected>2 ta Jamoa (Qarama-qarshi)</option>
+                                <option value="3">3 ta Jamoa</option>
+                                <option value="4">4 ta Jamoa</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Jamoalarni nomlash va avatar tanlash -->
+                    <div class="space-y-3">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-arena-gold">2. Jamoalar nomi va emblemasi:</label>
+                        <div id="teams-config-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <!-- JS orqali jamoa kartochkalari yaratiladi -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- O'ng ustun: P2P Ulanish Kodi / QR yoki Lokal Tayyorgarlik -->
+                <div class="glass-panel rounded-3xl p-6 border border-slate-800 flex flex-col justify-between space-y-6">
+                    <!-- P2P Host ulanish ma'lumotlari -->
+                    <div id="p2p-host-panel" class="space-y-5">
+                        <div class="text-center">
+                            <span class="text-xs font-bold uppercase tracking-widest text-arena-cyan">Xona Ulanish Kodi</span>
+                            <div class="mt-2 flex items-center justify-center gap-2">
+                                <div id="host-room-code-display" class="px-5 py-3 rounded-2xl bg-slate-950 border-2 border-arena-cyan text-3xl font-mono font-black tracking-widest text-white shadow-cyan-glow">
+                                    ......
+                                </div>
+                                <button onclick="copyRoomLink()" class="p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-arena-cyan border border-slate-700 transition" title="Havolani nusxalash">
+                                    <i class="fa-regular fa-copy text-lg"></i>
+                                </button>
+                            </div>
+                            <p id="p2p-status-text" class="text-xs text-amber-400 mt-2 font-medium">
+                                <i class="fa-solid fa-spinner fa-spin mr-1"></i> P2P bulutli tarmoqqa ulanmoqda...
+                            </p>
+                        </div>
+
+                        <!-- QR Kod konteyneri -->
+                        <div class="flex flex-col items-center">
+                            <div id="qrcode-box" class="p-3 bg-white rounded-2xl shadow-lg"></div>
+                            <p class="text-[11px] text-slate-400 mt-2 text-center">O'quvchilar telefon kamerasi bilan QR-kodni skanerlab to'g'ridan-to'g'ri qo'shilishlari mumkin</p>
+                        </div>
+
+                        <!-- Ulangan o'yinchilar ro'yxati -->
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between text-xs font-bold text-slate-300">
+                                <span>Ulangan ishtirokchilar:</span>
+                                <span id="connected-players-count" class="px-2 py-0.5 rounded-full bg-cyan-500/20 text-arena-cyan">1 (Sardor)</span>
+                            </div>
+                            <div id="lobby-players-list" class="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                                <!-- JS orqali o'yinchilar chiqadi -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Lokal rejim info paneli -->
+                    <div id="local-info-panel" class="hidden space-y-4">
+                        <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-center space-y-2">
+                            <i class="fa-solid fa-display text-3xl text-arena-gold"></i>
+                            <h4 class="font-bold text-white text-base">Sinf Doskasi Rejimi Tayyor</h4>
+                            <p class="text-xs text-slate-300 leading-relaxed">
+                                Barcha jamoalar bitta ekranda o'ynaydi. Savol chiqqanda birinchi bo'lib o'z jamoasi tugmasini (yoki klaviaturada <b>1, 2, 3, 4</b> raqamini) bosgan jamoa javob berish huquqini oladi!
+                            </p>
+                        </div>
+                        <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2 text-xs text-slate-400">
+                            <p class="font-bold text-white"><i class="fa-solid fa-fire text-amber-400 mr-1.5"></i>Jang Qoidalari:</p>
+                            <p>• To'g'ri javob: <b>+100 ball</b> va raqib qal'asiga zarba!</p>
+                            <p>• Tezkor javob bonusi: <b>+50 ballgacha</b> qo'shimcha quvvat.</p>
+                            <p>• Ketma-ket 2+ to'g'ri javob: <b>SUPER ZARBA (2x ball)</b>!</p>
+                        </div>
+                    </div>
+
+                    <button onclick="startBattle()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-arena-cyan to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-arena-bg font-black text-base transition shadow-cyan-glow flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-play"></i> JANGNI BOSHLASH!
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             3. P2P O'YINCHI KUTISH XONASI (CLIENT LOBBY)
+        ========================================================== -->
+        <section id="screen-client-lobby" class="screen-view hidden pop-in max-w-2xl mx-auto">
+            <div class="glass-panel rounded-3xl p-6 sm:p-8 border border-cyan-500/30 space-y-6 text-center">
+                <div class="flex items-center justify-between">
+                    <button onclick="leaveToHome()" class="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white">
+                        <i class="fa-solid fa-arrow-left mr-1"></i> Chiqish
+                    </button>
+                    <span class="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-xs font-bold">
+                        <i class="fa-solid fa-link mr-1"></i> Xona: <span id="client-room-badge" class="font-mono">------</span>
+                    </span>
+                </div>
+
+                <div>
+                    <h2 class="text-2xl sm:text-3xl font-black text-white">Jamoangizni Tanlang!</h2>
+                    <p class="text-slate-400 text-sm mt-1">Salom, <span id="client-player-greeting" class="text-arena-cyan font-bold">O'yinchi</span>! Jang boshlanishidan oldin o'z jamoangizga qo'shiling.</p>
+                </div>
+
+                <!-- Jamoa tanlash tugmalari -->
+                <div id="client-team-choices" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-left">
+                    <!-- JS orqali host yuborgan jamoalar chiqadi -->
+                </div>
+
+                <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-center gap-3 text-sm text-slate-300">
+                    <i class="fa-solid fa-hourglass-half text-arena-gold animate-spin"></i>
+                    <span>Sardor (o'qituvchi) jangni boshlashini kuting...</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             4. ASOSIY JANG ARENASI (BATTLE ARENA)
+        ========================================================== -->
+        <section id="screen-arena" class="screen-view hidden pop-in space-y-5">
+            <!-- Yuqori Jang Statusi va Qal'a / Arqon Tortish Vizualizatsiyasi -->
+            <div class="glass-panel rounded-3xl p-4 sm:p-6 border border-slate-800 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                    <div class="flex items-center gap-2.5">
+                        <span id="arena-subject-badge" class="px-3 py-1 rounded-lg bg-cyan-500/15 text-arena-cyan font-bold">Informatika</span>
+                        <span id="arena-q-progress" class="font-mono font-bold text-slate-300">Savol 1 / 8</span>
+                    </div>
+
+                    <!-- Taymer -->
+                    <div class="flex items-center gap-2 px-4 py-1.5 rounded-xl bg-slate-950 border border-slate-700">
+                        <i class="fa-solid fa-stopwatch text-arena-gold"></i>
+                        <span id="arena-timer" class="font-mono font-black text-lg text-white">20s</span>
+                    </div>
+
+                    <button onclick="confirmAbortBattle()" class="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-semibold transition">
+                        Jangni tugatish
+                    </button>
+                </div>
+
+                <!-- Jamoalar Qal'a HP va Ballar Paneli -->
+                <div id="arena-teams-scoreboard" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <!-- JS orqali jamoalar holati render qilinadi -->
+                </div>
+
+                <!-- Vizual Arqon Tortish / Energetik Ustunlik Chizig'i -->
+                <div class="space-y-1.5">
+                    <div class="flex justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        <span>Hudud Ustunligi (Bilim Energiyasi)</span>
+                        <span id="arena-leader-indicator" class="text-arena-cyan">Muvozanat</span>
+                    </div>
+                    <div id="tug-of-war-bar" class="w-full h-3.5 rounded-full bg-slate-900 overflow-hidden flex border border-slate-700/80 p-0.5 gap-0.5">
+                        <!-- JS orqali har bir jamoaning ulushi chiziladi -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- LOKAL REJIM UCHUN: "BIRINCHI BO'LIB TUGMANI BOSING" BUZZER PANELI -->
+            <div id="local-buzzer-panel" class="hidden glass-panel rounded-3xl p-5 border border-amber-500/40 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-arena-gold">
+                        <i class="fa-solid fa-bell mr-1.5 animate-bounce"></i> Qaysi jamoa javob beradi? Tugmani bosing!
+                    </span>
+                    <span id="active-answering-team-badge" class="text-xs font-bold text-slate-400">Hali tanlanmagan (Klaviatura: 1-4)</span>
+                </div>
+                <div id="local-buzzer-buttons" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <!-- JS orqali jamoa buzzer tugmalari chiqadi -->
+                </div>
+            </div>
+
+            <!-- SAVOL VA JAVOB VARIANTLARI MAYDONI -->
+            <div id="question-arena-card" class="glass-panel rounded-3xl p-6 sm:p-8 border border-cyan-500/25 space-y-6 relative overflow-hidden">
+                <!-- P2P O'yinchi uchun o'z jamoasi indikatori -->
+                <div id="p2p-my-team-banner" class="hidden flex items-center justify-between px-4 py-2 rounded-xl bg-slate-950/90 border border-slate-800 text-xs">
+                    <span>Sizning jamoangiz: <strong id="p2p-my-team-name" class="text-arena-cyan">...</strong></span>
+                    <span id="p2p-my-personal-score" class="font-mono text-amber-400 font-bold">Shaxsiy hissa: 0 ball</span>
+                </div>
+
+                <!-- Savol matni -->
+                <div>
+                    <h3 id="arena-question-text" class="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white leading-snug">
+                        Savol yuklanmoqda...
+                    </h3>
+                    <pre id="arena-code-block" class="hidden mt-4 p-4 rounded-2xl bg-slate-950 border border-slate-800 text-cyan-300 font-mono text-xs sm:text-sm overflow-x-auto"></pre>
+                </div>
+
+                <!-- 4 ta Javob Varianti (A, B, C, D) -->
+                <div id="arena-options-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <!-- JS orqali variantlar chiqadi -->
+                </div>
+
+                <!-- Raund natijasi / Izoh paneli -->
+                <div id="arena-round-feedback" class="hidden p-4 rounded-2xl border text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div id="arena-feedback-text"></div>
+                    <button id="arena-next-q-btn" onclick="nextQuestion()" class="px-6 py-3 rounded-xl bg-arena-cyan hover:bg-cyan-300 text-arena-bg font-black text-xs sm:text-sm transition shadow-cyan-glow shrink-0">
+                        Keyingi Savol <i class="fa-solid fa-forward ml-1.5"></i>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             5. G'ALABA VA YAKUNIY NATIJALAR EKRANI (VICTORY PODIUM)
+        ========================================================== -->
+        <section id="screen-results" class="screen-view hidden pop-in max-w-4xl mx-auto space-y-6">
+            <div class="glass-panel rounded-3xl p-6 sm:p-10 border border-amber-500/40 text-center space-y-6 relative overflow-hidden">
+                <div class="absolute inset-0 bg-gradient-to-b from-amber-500/10 via-transparent to-cyan-500/10 pointer-events-none"></div>
+
+                <div class="w-24 h-24 mx-auto rounded-3xl bg-gradient-to-tr from-amber-500 to-yellow-300 flex items-center justify-center text-slate-950 text-5xl shadow-gold-glow">
+                    <i class="fa-solid fa-trophy"></i>
+                </div>
+
+                <div>
+                    <span class="px-4 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-extrabold uppercase tracking-widest">
+                        Jang Yakunlandi • Chempion Aniqladi!
+                    </span>
+                    <h2 id="winner-team-title" class="text-3xl sm:text-5xl font-black text-white mt-3">
+                        G'olib Jamoa!
+                    </h2>
+                    <p id="winner-team-subtitle" class="text-slate-300 text-sm sm:text-base mt-2">
+                        Ajoyib jamoaviy hamjihatlik va bilim namoyishi!
+                    </p>
+                </div>
+
+                <!-- Podium / Jamoalar yakuniy jadvali -->
+                <div id="final-teams-ranking" class="space-y-3 max-w-2xl mx-auto text-left">
+                    <!-- JS orqali to'ldiriladi -->
+                </div>
+
+                <!-- MVP (Eng yaxshi o'yinchi) kartochkasi (P2P rejimda) -->
+                <div id="mvp-player-box" class="hidden max-w-md mx-auto p-4 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center gap-3">
+                    <i class="fa-solid fa-crown text-2xl text-arena-gold"></i>
+                    <div class="text-left">
+                        <p class="text-[11px] uppercase font-bold text-arena-cyan">Jangning Eng Faol O'yinchisi (MVP)</p>
+                        <p id="mvp-player-name" class="text-base font-extrabold text-white">Azizbek — 450 ball</p>
+                    </div>
+                </div>
+
+                <div class="pt-4 flex flex-wrap items-center justify-center gap-3">
+                    <button onclick="rematchSameSettings()" class="px-6 py-3.5 rounded-xl bg-arena-cyan hover:bg-cyan-300 text-arena-bg font-black text-sm transition shadow-cyan-glow">
+                        <i class="fa-solid fa-rotate-right mr-1.5"></i> Qayta Jang (Rematch)
+                    </button>
+                    <button onclick="leaveToHome()" class="px-6 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm border border-slate-700 transition">
+                        Bosh Sahifaga Qaytish
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             6. O'Z SAVOLLARIMNI QO'SHISH (CUSTOM QUIZ EDITOR)
+        ========================================================== -->
+        <section id="screen-editor" class="screen-view hidden pop-in max-w-4xl mx-auto space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-2xl sm:text-3xl font-extrabold text-white">O'z Savollar To'plamini Yaratish</h2>
+                    <p class="text-slate-400 text-sm mt-1">Darsingiz uchun maxsus savollar tuzing va ularni JSON yoki tayyor havola (URL) orqali ulashing.</p>
+                </div>
+                <button onclick="showScreen('home')" class="px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white text-xs sm:text-sm font-semibold">
+                    <i class="fa-solid fa-arrow-left mr-1.5"></i> Bosh sahifa
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Yangi savol qo'shish formasi -->
+                <div class="glass-panel rounded-3xl p-6 border border-slate-800 space-y-4">
+                    <h3 class="text-lg font-bold text-arena-cyan"><i class="fa-solid fa-plus mr-1.5"></i>Yangi Savol Qo'shish</h3>
+                    
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-1">To'plam nomi</label>
+                        <input type="text" id="custom-quiz-title" value="Mening Maxsus Darsim" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-arena-cyan">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Savol matni</label>
+                        <textarea id="custom-q-text" rows="2" placeholder="Masalan: O'zbekiston poytaxti qaysi shahar?" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-arena-cyan"></textarea>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-400 mb-1">A varianti</label>
+                            <input type="text" id="custom-opt-0" placeholder="Variant A" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-400 mb-1">B varianti</label>
+                            <input type="text" id="custom-opt-1" placeholder="Variant B" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-400 mb-1">C varianti</label>
+                            <input type="text" id="custom-opt-2" placeholder="Variant C" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-400 mb-1">D varianti</label>
+                            <input type="text" id="custom-opt-3" placeholder="Variant D" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase mb-1">To'g'ri javob</label>
+                            <select id="custom-correct-idx" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-emerald-400 font-bold">
+                                <option value="0">A varianti to'g'ri</option>
+                                <option value="1">B varianti to'g'ri</option>
+                                <option value="2">C varianti to'g'ri</option>
+                                <option value="3">D varianti to'g'ri</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Qisqa izoh (ixtiyoriy)</label>
+                            <input type="text" id="custom-q-exp" placeholder="Nega bu javob to'g'ri?" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white">
+                        </div>
+                    </div>
+
+                    <button onclick="addCustomQuestion()" class="w-full py-3 rounded-xl bg-arena-cyan hover:bg-cyan-300 text-arena-bg font-bold text-sm transition shadow-cyan-glow">
+                        <i class="fa-solid fa-plus-circle mr-1.5"></i> Savolni Ro'yxatga Qo'shish
+                    </button>
+                </div>
+
+                <!-- Qo'shilgan savollar ro'yxati va Eksport / Ulashish -->
+                <div class="glass-panel rounded-3xl p-6 border border-slate-800 flex flex-col justify-between space-y-4">
+                    <div>
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-lg font-bold text-white">Sizning Savollaringiz (<span id="custom-q-count">0</span>)</h3>
+                            <button onclick="clearCustomQuestions()" class="text-xs text-rose-400 hover:underline">Tozalash</button>
+                        </div>
+                        <div id="custom-questions-list" class="max-h-64 overflow-y-auto space-y-2 pr-1">
+                            <!-- JS orqali chiqadi -->
+                        </div>
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-800 space-y-2.5">
+                        <button onclick="shareCustomQuizUrl()" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs sm:text-sm transition shadow-gold-glow flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-share-nodes"></i> Tayyor Havola (URL) Orqali Ulashish
+                        </button>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="exportCustomQuizJSON()" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-cyan-300">
+                                <i class="fa-solid fa-download mr-1"></i> JSON Yuklab Olish
+                            </button>
+                            <label class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 text-center cursor-pointer">
+                                <i class="fa-solid fa-upload mr-1"></i> JSON Yuklash
+                                <input type="file" accept=".json" onchange="importCustomQuizJSON(event)" class="hidden">
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- QO'LLANMA VA GITHUB PAGES DEPLOY MODAL OYNASI -->
+    <div id="help-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-panel max-w-2xl w-full rounded-3xl border border-cyan-500/30 p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                <h3 class="text-xl font-extrabold text-white flex items-center gap-2">
+                    <i class="fa-brands fa-github text-arena-cyan text-2xl"></i> GitHub Pages & O'yin Qo'llanmasi
+                </h3>
+                <button onclick="toggleHelpModal(false)" class="w-9 h-9 rounded-xl bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4 text-sm text-slate-300 leading-relaxed">
+                <div class="p-4 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2">
+                    <h4 class="font-bold text-arena-cyan">1. GitHub Pages'ga qanday bepul joylanadi?</h4>
+                    <ol class="list-decimal list-inside space-y-1 text-xs sm:text-sm text-slate-300">
+                        <li>GitHub.com saytida yangi repository yarating (masalan: <code class="text-amber-400">bilim-arena</code>).</li>
+                        <li>Ushbu faylni <code class="text-amber-400">index.html</code> nomi bilan yuklang (Upload files).</li>
+                        <li>Repository ichida <b>Settings → Pages</b> bo'limiga kiring.</li>
+                        <li><b>Branch</b> qismidan <code class="text-cyan-400">main</code> ni tanlab <b>Save</b> tugmasini bosing.</li>
+                        <li>1 daqiqadan so'ng tayyor havola (<code class="text-emerald-400">https://username.github.io/bilim-arena/</code>) ishga tushadi!</li>
+                    </ol>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2">
+                    <h4 class="font-bold text-arena-gold">2. Serversiz Jamoaviy O'yin Qanday Ishlaydi?</h4>
+                    <p class="text-xs sm:text-sm">
+                        <b>Onlayn P2P rejimi:</b> Brauzerlararo to'g'ridan-to'g'ri WebRTC (PeerJS) texnologiyasidan foydalanadi. O'qituvchi xona ochganda berilgan 6 xonali kod yoki QR-kod orqali o'quvchilar hech qanday server sozlamalarisiz ulanib, jamoa bo'lib ball to'playdilar.
+                    </p>
+                    <p class="text-xs sm:text-sm">
+                        <b>Bir ekranda (Lokal) rejim:</b> Proyektorda yoki bitta kompyuterda 2-4 ta jamoa navbatma-navbat yoki tezkor tugmalar (klaviaturada <b>1, 2, 3, 4</b>) orqali bellashadi.
+                    </p>
+                </div>
+            </div>
+
+            <div class="text-right">
+                <button onclick="toggleHelpModal(false)" class="px-6 py-2.5 rounded-xl bg-arena-cyan text-arena-bg font-bold text-sm">
+                    Tushunarli!
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         JAVASCRIPT O'YIN MANTIQI VA P2P TARMOQ DVIGATELI
+    ========================================================== -->
+    <script>
+        // --- 1. WEB AUDIO API ORQALI SINTEZLANGAN KIBER-TOVUSHLAR ---
+        let audioEnabled = true;
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playSound(type) {
+            if (!audioEnabled) return;
+            try {
+                initAudio();
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'click') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(620, now);
+                    osc.frequency.exponentialRampToValueAtTime(300, now + 0.08);
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                    osc.start(now);
+                    osc.stop(now + 0.08);
+                } else if (type === 'buzz') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(440, now);
+                    osc.frequency.linearRampToValueAtTime(880, now + 0.14);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                    osc.start(now);
+                    osc.stop(now + 0.16);
+                } else if (type === 'correct') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(523.25, now); // C5
+                    osc.frequency.setValueAtTime(659.25, now + 0.09); // E5
+                    osc.frequency.setValueAtTime(783.99, now + 0.18); // G5
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                } else if (type === 'wrong') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(220, now);
+                    osc.frequency.linearRampToValueAtTime(130, now + 0.28);
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                } else if (type === 'victory') {
+                    const notes = [523.25, 659.25, 783.99, 1046.50];
+                    notes.forEach((freq, idx) => {
+                        const o = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        o.type = 'triangle';
+                        o.connect(g);
+                        g.connect(audioCtx.destination);
+                        o.frequency.setValueAtTime(freq, now + idx * 0.12);
+                        g.gain.setValueAtTime(0.22, now + idx * 0.12);
+                        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.45);
+                        o.start(now + idx * 0.12);
+                        o.stop(now + idx * 0.12 + 0.45);
+                    });
+                }
+            } catch (e) { /* Audio bloklangan holatda xato bermaydi */ }
+        }
+
+        function toggleAudio() {
+            audioEnabled = !audioEnabled;
+            const icon = document.getElementById('sound-icon');
+            icon.className = audioEnabled ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark text-rose-400';
+            if (audioEnabled) playSound('click');
+            showToast(audioEnabled ? "Ovoz effektlari yoqildi" : "Ovoz effektlari o'chirildi", "info");
+        }
+
+        // --- 2. BOY TA'LIMIY SAVOLLAR BAZASI (O'ZBEK TILIDA) ---
+        const BUILTIN_SUBJECTS = {
+            informatics: {
+                id: 'informatics',
+                name: "Informatika va Dasturlash",
+                icon: "fa-brands fa-python",
+                color: "cyan",
+                questions: [
+                    {
+                        q: "Python dasturlash tilida o'zgarmas ro'yxat (kortej) qaysi qavslar yordamida yaratiladi?",
+                        code: null,
+                        options: ["[ ] Kvadrat qavs", "( ) Oddiy qavs", "{ } Jingalak qavs", "< > Burchakli qavs"],
+                        correct: 1,
+                        exp: "Tuple (kortej) — elementlarini o'zgartirib bo'lmaydigan ro'yxat bo'lib, ( ) oddiy qavslarda yoziladi."
+                    },
+                    {
+                        q: "Quyidagi Python kodi bajarilganda ekranga nima chiqadi?",
+                        code: "nums = [2, 4, 6, 8]\nprint(sum(nums[1:3]))",
+                        options: ["6", "10", "12", "14"],
+                        correct: 1,
+                        exp: "nums[1:3] kesmasi 1- va 2-indeksdagi elementlarni ([4, 6]) oladi. Ularning yig'indisi 10 ga teng."
+                    },
+                    {
+                        q: "Ikkilik sanoq sistemasidagi 1011 soni o'nlik sanoq sistemasida nechaga teng?",
+                        code: null,
+                        options: ["9", "10", "11", "13"],
+                        correct: 2,
+                        exp: "1×8 + 0×4 + 1×2 + 1×1 = 8 + 0 + 2 + 1 = 11."
+                    },
+                    {
+                        q: "Algoritmning chekli qadamlardan iborat bo'lib, aniq natija berish xossasi nima deb ataladi?",
+                        code: null,
+                        options: ["Diskretlik", "Natijaviylik (Cheklilik)", "Ommaviylik", "Tushunarlilik"],
+                        correct: 1,
+                        exp: "Natijaviylik xossasi algoritmning chekli sondagi qadamlardan so'ng albatta yakunlanishini bildiradi."
+                    },
+                    {
+                        q: "HTML hujjatida tashqi JavaScript faylini ulash uchun qaysi teg va atribut ishlatiladi?",
+                        code: null,
+                        options: ["<js href='app.js'>", "<script src='app.js'>", "<link src='app.js'>", "<code file='app.js'>"],
+                        correct: 1,
+                        exp: "<script src='...'></script> tegi tashqi JavaScript fayllarini sahifaga ulaydi."
+                    },
+                    {
+                        q: "Ma'lumotlar bazasidan ma'lumotlarni tanlab olish uchun qaysi SQL buyrug'i ishlatiladi?",
+                        code: null,
+                        options: ["GET", "EXTRACT", "SELECT", "FETCH"],
+                        correct: 2,
+                        exp: "SQL tilida ma'lumotlarni so'rash va olish uchun SELECT operatori qo'llaniladi."
+                    },
+                    {
+                        q: "Kiberxavfsizlikda 'Fishing' (Phishing) hujumi nimani anglatadi?",
+                        code: null,
+                        options: [
+                            "Serverni ortiqcha so'rovlar bilan ishdan chiqarish",
+                            "Soxta sayt yoki xabarlar orqali foydalanuvchi parolini aldash yo'li bilan olish",
+                            "Kompyuter protsessorini qizitish",
+                            "Wi-Fi signalini kuchaytirish"
+                        ],
+                        correct: 1,
+                        exp: "Fishing — ishonchli tashkilot nomidan soxta havola yuborib, maxfiy ma'lumotlarni o'g'irlash usulidir."
+                    },
+                    {
+                        q: "Git versiyalarni boshqarish tizimida o'zgarishlarni masofaviy (GitHub) serverga yuborish buyrug'i qaysi?",
+                        code: null,
+                        options: ["git pull", "git commit", "git push", "git clone"],
+                        correct: 2,
+                        exp: "'git push' lokal kompyuterdagi commitlarni GitHub kabi masofaviy repozitoriyga yuklaydi."
+                    },
+                    {
+                        q: "1 Megabayt (MB) necha Kilobaytga (KB) teng (ikkilik o'lchovda)?",
+                        code: null,
+                        options: ["1000 KB", "1024 KB", "512 KB", "2048 KB"],
+                        correct: 1,
+                        exp: "Axborot texnologiyalarida 1 MB = 2^10 KB = 1024 KB ga teng."
+                    },
+                    {
+                        q: "Quyidagi JavaScript ifodasi natijasi nima bo'ladi?",
+                        code: "console.log(typeof NaN);",
+                        options: ["'undefined'", "'object'", "'number'", "'string'"],
+                        correct: 2,
+                        exp: "JavaScript spetsifikatsiyasiga ko'ra NaN (Not-a-Number) qiymatining turi 'number' hisoblanadi."
+                    }
+                ]
+            },
+            ai: {
+                id: 'ai',
+                name: "Sun'iy Intellekt va Texnologiya",
+                icon: "fa-solid fa-robot",
+                color: "amber",
+                questions: [
+                    {
+                        q: "Sun'iy intellekt (AI) otalaridan biri hisoblangan va mashhur 'Turing testi'ni yaratgan olim kim?",
+                        code: null,
+                        options: ["Alan Turing", "Tim Berners-Lee", "Linus Torvalds", "Bill Gates"],
+                        correct: 0,
+                        exp: "Alan Turing 1950-yilda mashinaning inson kabi fikrlash qobiliyatini tekshiruvchi Turing testini taklif qilgan."
+                    },
+                    {
+                        q: "ChatGPT va Gemini kabi zamonaviy matnli AI modellari qaysi neyron tarmoq arxitekturasiga asoslangan?",
+                        code: null,
+                        options: ["Transformer", "Blockchain", "Bubble Sort", "Relational SQL"],
+                        correct: 0,
+                        exp: "2017-yilda taqdim etilgan Transformer arxitekturasi zamonaviy katta til modellarining (LLM) asosidir."
+                    },
+                    {
+                        q: "Machine Learning (Mashinaviy o'qitish) ning 'Supervised Learning' turi nimani anglatadi?",
+                        code: null,
+                        options: [
+                            "Modelni yorliqlangan (to'g'ri javobi ma'lum) ma'lumotlar asosida o'qitish",
+                            "Modelni hech qanday ma'lumotsiz o'qitish",
+                            "Faqat robotlarni boshqarish",
+                            "Kompyuter o'yinlarini yaratish"
+                        ],
+                        correct: 0,
+                        exp: "Supervised Learning (Nazorat ostida o'qitish) da algoritm kirish ma'lumotlari va ularga mos to'g'ri javoblar asosida o'rganadi."
+                    },
+                    {
+                        q: "AI modellarida 'Hallucination' (Gallyutsinatsiya) hodisasi nima?",
+                        code: null,
+                        options: [
+                            "Modelning juda tez ishlashi",
+                            "AI ning haqiqatda mavjud bo'lmagan yolg'on ma'lumotni ishonch bilan to'qib chiqarishi",
+                            "Ekran ranglarining o'zgarishi",
+                            "Internet uzilib qolishi"
+                        ],
+                        correct: 1,
+                        exp: "AI gallyutsinatsiyasi — modelning noto'g'ri yoki to'qima faktni xuddi haqiqatdek taqdim etishidir."
+                    },
+                    {
+                        q: "Kompyuter ko'rishi (Computer Vision) texnologiyasi qaysi sohada qo'llaniladi?",
+                        code: null,
+                        options: [
+                            "Yuzni tanish va avtopilot avtomobillarda yo'l belgilarini aniqlashda",
+                            "Faqat matn tarjima qilishda",
+                            "Musiqa bastalashda",
+                            "Fayllarni arxivlashda"
+                        ],
+                        correct: 0,
+                        exp: "Computer Vision tasvir va videolarni tahlil qilish, obyektlarni aniqlash imkonini beradi."
+                    },
+                    {
+                        q: "Prompt Engineering da 'Few-Shot Prompting' usuli nima?",
+                        code: null,
+                        options: [
+                            "AI ga so'rov ichida 2-3 ta tayyor namuna ko'rsatib javob so'rash",
+                            "Juda qisqa 1 so'zli buyruq berish",
+                            "Modelni o'chirib yoqish",
+                            "Faqat rasm chizdirish"
+                        ],
+                        correct: 0,
+                        exp: "Few-Shot Prompting orqali modelga bir nechta misol beriladi va u shu uslubda aniqroq javob qaytaradi."
+                    },
+                    {
+                        q: "Kvant kompyuterlarida ma'lumotning eng kichik birligi nima deb ataladi?",
+                        code: null,
+                        options: ["Bit", "Bayt", "Kubit (Qubit)", "Piksel"],
+                        correct: 2,
+                        exp: "Oddiy kompyuterlarda bit (0 yoki 1), kvant kompyuterlarida esa superpozitsiya holatidagi Kubit ishlatiladi."
+                    },
+                    {
+                        q: "IoT (Internet of Things — Buyumlar Interneti) nimani anglatadi?",
+                        code: null,
+                        options: [
+                            "Maishiy texnika, sensorlar va qurilmalarning internet orqali o'zaro ma'lumot almashishi",
+                            "Yangi ijtimoiy tarmoq nomi",
+                            "Faqat noutbuklar tarmog'i",
+                            "Antivirus dasturi"
+                        ],
+                        correct: 0,
+                        exp: "IoT — aqlli uy qurilmalari, soatlar va sanoat sensorlarining tarmoqqa ulanib ishlash tizimidir."
+                    }
+                ]
+            },
+            math: {
+                id: 'math',
+                name: "Matematika va Mantiq",
+                icon: "fa-solid fa-square-root-variable",
+                color: "emerald",
+                questions: [
+                    {
+                        q: "Ketma-ketlikdagi keyingi sonni toping: 2, 6, 12, 20, 30, ?",
+                        code: null,
+                        options: ["36", "40", "42", "44"],
+                        correct: 2,
+                        exp: "Farqlar +4, +6, +8, +10, +12 tarzida ortib bormoqda: 30 + 12 = 42 (yoki 6 × 7 = 42)."
+                    },
+                    {
+                        q: "Agar 5 ta dasturchi 5 ta modulni 5 kunda yozsa, 10 ta dasturchi 10 ta modulni necha kunda yozadi?",
+                        code: null,
+                        options: ["10 kunda", "5 kunda", "2.5 kunda", "20 kunda"],
+                        correct: 1,
+                        exp: "Har bir dasturchi 1 ta modulni 5 kunda yozadi. Demak, 10 ta dasturchi ham parallel ravishda 5 kunda tugatadi."
+                    },
+                    {
+                        q: "To'g'ri burchakli uchburchakning katetlari 6 sm va 8 sm bo'lsa, gipotenuzasi necha sm?",
+                        code: null,
+                        options: ["10 sm", "12 sm", "14 sm", "9 sm"],
+                        correct: 0,
+                        exp: "Pifagor teoremasiga ko'ra: √(6² + 8²) = √(36 + 64) = √100 = 10 sm."
+                    },
+                    {
+                        q: "2 ning 10-darajasi (2¹⁰) nechaga teng?",
+                        code: null,
+                        options: ["512", "1000", "1024", "2048"],
+                        correct: 2,
+                        exp: "2¹⁰ = 1024 ga teng."
+                    },
+                    {
+                        q: "Sinfda 30 nafar o'quvchi bor. Ularning 60 foizi qizlar bo'lsa, o'g'il bolalar nechta?",
+                        code: null,
+                        options: ["18 ta", "12 ta", "15 ta", "10 ta"],
+                        correct: 1,
+                        exp: "O'g'il bolalar 40% ni tashkil qiladi: 30 × 0.40 = 12 nafar."
+                    },
+                    {
+                        q: "Soat 3:15 bo'lganda soat va minut strelkalari orasidagi burchak necha gradus bo'ladi?",
+                        code: null,
+                        options: ["0°", "7.5°", "15°", "5°"],
+                        correct: 1,
+                        exp: "Minut strelkasi 3 da turadi, soat strelkasi esa 15 minut ichida 3 dan 7.5° ga siljigan bo'ladi."
+                    },
+                    {
+                        q: "Eng kichik tub son qaysi?",
+                        code: null,
+                        options: ["0", "1", "2", "3"],
+                        correct: 2,
+                        exp: "1 tub ham, murakkab ham emas. Eng kichik va yagona juft tub son — 2."
+                    },
+                    {
+                        q: "Logarifm qiymatini hisoblang: log₂(32) = ?",
+                        code: null,
+                        options: ["4", "5", "6", "8"],
+                        correct: 1,
+                        exp: "2⁵ = 32 bo'lgani uchun log₂(32) = 5."
+                    }
+                ]
+            },
+            zakovat: {
+                id: 'zakovat',
+                name: "Umumiy Bilimlar (Zakovat)",
+                icon: "fa-solid fa-lightbulb",
+                color: "purple",
+                questions: [
+                    {
+                        q: "'Algoritm' so'zi qaysi buyuk alloma nomining lotincha talaffuzidan kelib chiqqan?",
+                        code: null,
+                        options: ["Al-Beruniy", "Muhammad al-Xorazmiy", "Ibn Sino", "Mirzo Ulug'bek"],
+                        correct: 1,
+                        exp: "Muhammad ibn Muso al-Xorazmiy nomining lotincha 'Algoritmi' shaklidan 'Algoritm' atamasi paydo bo'lgan."
+                    },
+                    {
+                        q: "Quyosh sistemasidagi eng katta sayyora qaysi?",
+                        code: null,
+                        options: ["Saturn", "Yupiter", "Neptun", "Uran"],
+                        correct: 1,
+                        exp: "Yupiter Quyosh sistemasidagi eng ulkan gaz giganti hisoblanadi."
+                    },
+                    {
+                        q: "Kimyoviy elementlar davriy jadvalida oltin (Aurum) qaysi belgi bilan ifodalanadi?",
+                        code: null,
+                        options: ["Ag", "Au", "Fe", "Al"],
+                        correct: 1,
+                        exp: "Au — lotincha 'Aurum' (oltin) so'zidan olingan. Ag esa kumush (Argentum)."
+                    },
+                    {
+                        q: "Inson tanasidagi eng katta organ qaysi?",
+                        code: null,
+                        options: ["Jigar", "Teri", "O'pka", "Miya"],
+                        correct: 1,
+                        exp: "Teri inson tanasining eng katta va eng og'ir himoya organi hisoblanadi."
+                    },
+                    {
+                        q: "Dunyodagi eng chuqur ko'l qaysi?",
+                        code: null,
+                        options: ["Kaspiy dengizi", "Baykal ko'li", "Orol dengizi", "Viktoriya ko'li"],
+                        correct: 1,
+                        exp: "Baykal ko'li maksimal 1642 metr chuqurlik bilan sayyoramizdagi eng chuqur chuchuk suv ko'lidir."
+                    },
+                    {
+                        q: "Yorug'lik tezligi vakuumda taxminan nechaga teng?",
+                        code: null,
+                        options: ["300 000 km/s", "150 000 km/s", "30 000 km/s", "1 000 000 km/s"],
+                        correct: 0,
+                        exp: "Yorug'lik vakuumda soniyasiga taxminan 299,792 km (300,000 km/s) tezlikda harakatlanadi."
+                    },
+                    {
+                        q: "Mirzo Ulug'bek rasadxonasi qaysi shaharda qurilgan?",
+                        code: null,
+                        options: ["Buxoro", "Samarqand", "Xiva", "Shahrisabz"],
+                        correct: 1,
+                        exp: "Mirzo Ulug'bek XV asrda Samarqandda o'z davrining eng mukammal astronomik rasadxonasini bunyod etgan."
+                    },
+                    {
+                        q: "O'simliklarda quyosh nuri yordamida organik moddalar hosil bo'lish jarayoni nima deyiladi?",
+                        code: null,
+                        options: ["Diffuziya", "Fotosintez", "Osmos", "Kataliz"],
+                        correct: 1,
+                        exp: "Fotosintez jarayonida yashil o'simliklar yorug'lik energiyasi yordamida karbonat angidrid va suvdan kislorod hamda glyukoza hosil qiladi."
+                    }
+                ]
+            }
+        };
+
+        // Standart jamoa shablonlari
+        const DEFAULT_TEAMS = [
+            { id: 't1', name: "Kiber-Qalqon", icon: "🛡️", color: "#00F0FF", bgClass: "from-cyan-500/20 to-blue-600/20", borderClass: "border-cyan-400", textClass: "text-cyan-400" },
+            { id: 't2', name: "Al-Xorazmiy", icon: "⚡", color: "#F59E0B", bgClass: "from-amber-500/20 to-orange-600/20", borderClass: "border-amber-400", textClass: "text-amber-400" },
+            { id: 't3', name: "Kvanta Kuch", icon: "🚀", color: "#10B981", bgClass: "from-emerald-500/20 to-teal-600/20", borderClass: "border-emerald-400", textClass: "text-emerald-400" },
+            { id: 't4', name: "Algoritm", icon: "🧠", color: "#A855F7", bgClass: "from-purple-500/20 to-pink-600/20", borderClass: "border-purple-400", textClass: "text-purple-400" }
+        ];
+
+        // --- 3. GLOBAL O'YIN HOLATI (STATE) ---
+        let gameState = {
+            mode: 'local', // 'p2p-host' | 'p2p-client' | 'local'
+            selectedSubject: 'informatics',
+            questionCount: 8,
+            timeLimit: 20,
+            teamCount: 2,
+            teams: [], // { id, name, icon, color, score, hp, combo }
+            questions: [],
+            currentQIndex: 0,
+            timerValue: 20,
+            timerInterval: null,
+            roundLocked: false,
+            activeAnsweringTeamId: null, // Lokal rejimda buzzer bosgan jamoa
+            // P2P ma'lumotlari
+            roomCode: '',
+            myPlayerId: 'player-' + Math.random().toString(36).substring(2, 8),
+            myPlayerName: 'Sardor',
+            myTeamId: 't1',
+            myPersonalScore: 0,
+            hasAnsweredCurrentQ: false,
+            players: {} // { peerId: { id, name, teamId, score, isHost } }
+        };
+
+        let peerInstance = null;
+        let hostConnections = []; // Host uchun ulangan clientlar
+        let clientConnection = null; // Client uchun host ulanishi
+
+        // Custom savollar (LocalStorage yoki URL dan)
+        let customQuizData = JSON.parse(localStorage.getItem('bilim_arena_custom_quiz')) || {
+            title: "Mening Maxsus Darsim",
+            questions: []
+        };
+
+        // --- 4. TOAST XABARNOMALAR ---
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            let style = 'border-cyan-500/50 text-white';
+            let icon = '<i class="fa-solid fa-circle-info text-arena-cyan"></i>';
+
+            if (type === 'success') {
+                style = 'border-emerald-500/60 text-emerald-200';
+                icon = '<i class="fa-solid fa-circle-check text-emerald-400"></i>';
+            } else if (type === 'warn') {
+                style = 'border-amber-500/60 text-amber-200';
+                icon = '<i class="fa-solid fa-triangle-exclamation text-amber-400"></i>';
+            } else if (type === 'error') {
+                style = 'border-rose-500/60 text-rose-200';
+                icon = '<i class="fa-solid fa-circle-xmark text-rose-400"></i>';
+            }
+
+            el.className = `pointer-events-auto glass-panel px-4 py-3 rounded-2xl border ${style} flex items-center gap-3 text-xs sm:text-sm font-semibold shadow-2xl transition-all duration-300 translate-x-8 opacity-0`;
+            el.innerHTML = `${icon}<span class="flex-1">${msg}</span>`;
+            container.appendChild(el);
+
+            requestAnimationFrame(() => el.classList.remove('translate-x-8', 'opacity-0'));
+            setTimeout(() => {
+                el.classList.add('translate-x-8', 'opacity-0');
+                setTimeout(() => el.remove(), 300);
+            }, 3200);
+        }
+
+        function toggleHelpModal(show) {
+            playSound('click');
+            const m = document.getElementById('help-modal');
+            if (show) m.classList.remove('hidden');
+            else m.classList.add('hidden');
+        }
+
+        // --- 5. EKRANLAR ORASIDA O'TISH ---
+        function showScreen(screenId) {
+            document.querySelectorAll('.screen-view').forEach(s => s.classList.add('hidden'));
+            const target = document.getElementById(`screen-${screenId}`);
+            if (target) {
+                target.classList.remove('hidden');
+                target.classList.remove('pop-in');
+                void target.offsetWidth;
+                target.classList.add('pop-in');
+            }
+            if (screenId === 'editor') renderCustomEditor();
+        }
+
+        function leaveToHome() {
+            playSound('click');
+            clearInterval(gameState.timerInterval);
+            if (peerInstance) {
+                peerInstance.destroy();
+                peerInstance = null;
+            }
+            hostConnections = [];
+            clientConnection = null;
+            showScreen('home');
+        }
+
+        // --- 6. SOZLAMALAR EKRANINI TAYYORLASH ---
+        function renderSubjectSelector() {
+            const container = document.getElementById('subject-selector');
+            container.innerHTML = '';
+
+            const allSubjects = { ...BUILTIN_SUBJECTS };
+            if (customQuizData.questions.length > 0) {
+                allSubjects['custom'] = {
+                    id: 'custom',
+                    name: `${customQuizData.title} (Maxsus)`,
+                    icon: "fa-solid fa-star",
+                    color: "gold",
+                    questions: customQuizData.questions
+                };
+            }
+
+            Object.values(allSubjects).forEach(subj => {
+                const isSelected = gameState.selectedSubject === subj.id;
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = `p-3.5 rounded-2xl border text-left transition flex items-center gap-3 ${
+                    isSelected 
+                        ? 'bg-cyan-500/15 border-arena-cyan shadow-cyan-glow text-white' 
+                        : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                }`;
+                card.onclick = () => {
+                    playSound('click');
+                    gameState.selectedSubject = subj.id;
+                    renderSubjectSelector();
+                };
+                card.innerHTML = `
+                    <div class="w-10 h-10 rounded-xl ${isSelected ? 'bg-arena-cyan text-arena-bg' : 'bg-slate-800 text-cyan-400'} flex items-center justify-center text-lg shrink-0">
+                        <i class="${subj.icon}"></i>
+                    </div>
+                    <div class="overflow-hidden">
+                        <p class="font-bold text-xs sm:text-sm truncate">${subj.name}</p>
+                        <p class="text-[11px] text-slate-400">${subj.questions.length} ta savol mavjud</p>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function updateTeamSetupCards() {
+            const count = parseInt(document.getElementById('setup-team-count').value);
+            gameState.teamCount = count;
+            const grid = document.getElementById('teams-config-grid');
+            grid.innerHTML = '';
+
+            const icons = ["🛡️", "⚡", "🚀", "🧠", "🔥", "💎", "🦁", "🐉"];
+
+            for (let i = 0; i < count; i++) {
+                const def = DEFAULT_TEAMS[i];
+                const card = document.createElement('div');
+                card.className = `p-3.5 rounded-2xl bg-slate-950/80 border ${def.borderClass}/40 flex items-center gap-3`;
+                card.innerHTML = `
+                    <select id="team-icon-${i}" class="w-12 h-11 rounded-xl bg-slate-900 border border-slate-700 text-xl text-center focus:outline-none">
+                        ${icons.map(ic => `<option value="${ic}" ${ic === def.icon ? 'selected' : ''}>${ic}</option>`).join('')}
+                    </select>
+                    <div class="flex-1">
+                        <label class="block text-[10px] font-bold uppercase ${def.textClass}">${i + 1}-Jamoa nomi</label>
+                        <input type="text" id="team-name-${i}" value="${def.name}" maxlength="18" class="w-full mt-0.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:border-arena-cyan">
+                    </div>
+                `;
+                grid.appendChild(card);
+            }
+        }
+
+        function openLocalSetup() {
+            playSound('click');
+            gameState.mode = 'local';
+            document.getElementById('setup-mode-badge').textContent = "Lokal Sinf Doskasi Rejimi";
+            document.getElementById('setup-mode-badge').className = "px-3.5 py-1.5 rounded-full bg-amber-500/15 text-arena-gold border border-amber-500/30 text-xs font-bold uppercase";
+            document.getElementById('p2p-host-panel').classList.add('hidden');
+            document.getElementById('local-info-panel').classList.remove('hidden');
+            renderSubjectSelector();
+            updateTeamSetupCards();
+            showScreen('setup');
+        }
+
+        // --- 7. P2P WEBRTC (PEERJS) SERVERSIZ ULANISH MANTIQI ---
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        function openHostSetup() {
+            playSound('click');
+            gameState.mode = 'p2p-host';
+            document.getElementById('setup-mode-badge').textContent = "Onlayn P2P Xona (Sardor)";
+            document.getElementById('setup-mode-badge').className = "px-3.5 py-1.5 rounded-full bg-cyan-500/15 text-arena-cyan border border-cyan-500/30 text-xs font-bold uppercase";
+            document.getElementById('p2p-host-panel').classList.remove('hidden');
+            document.getElementById('local-info-panel').classList.add('hidden');
+
+            renderSubjectSelector();
+            updateTeamSetupCards();
+            showScreen('setup');
+
+            initPeerHost();
+        }
+
+        function initPeerHost() {
+            if (peerInstance) peerInstance.destroy();
+            hostConnections = [];
+            const code = generateRoomCode();
+            gameState.roomCode = code;
+            const peerId = `bilimarena-${code}`;
+
+            document.getElementById('host-room-code-display').textContent = code;
+            document.getElementById('p2p-status-text').innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> P2P tarmoqqa ulanmoqda...`;
+
+            // Hostni o'zini ham 1-jamoaga qo'shamiz
+            gameState.players = {};
+            gameState.players[gameState.myPlayerId] = {
+                id: gameState.myPlayerId,
+                name: "Sardor (O'qituvchi)",
+                teamId: 't1',
+                score: 0,
+                isHost: true
+            };
+            renderLobbyPlayers();
+
+            // QR kod yaratish
+            const shareUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
+            const qrBox = document.getElementById('qrcode-box');
+            qrBox.innerHTML = '';
+            if (typeof QRCode !== 'undefined') {
+                new QRCode(qrBox, {
+                    text: shareUrl,
+                    width: 128,
+                    height: 128,
+                    colorDark: "#040711",
+                    colorLight: "#ffffff"
+                });
+            }
+
+            try {
+                peerInstance = new Peer(peerId);
+
+                peerInstance.on('open', () => {
+                    document.getElementById('p2p-status-text').innerHTML = `<i class="fa-solid fa-circle-check text-emerald-400 mr-1"></i> Xona faol! O'quvchilar ulanishi mumkin`;
+                    document.getElementById('p2p-status-text').className = "text-xs text-emerald-400 mt-2 font-semibold";
+                });
+
+                peerInstance.on('connection', (conn) => {
+                    hostConnections.push(conn);
+                    conn.on('open', () => {
+                        // Yangi ulangan o'yinchiga joriy jamoalar ro'yxatini yuborish
+                        syncHostLobbyToClients();
+                    });
+
+                    conn.on('data', (data) => {
+                        handleHostReceivedData(conn, data);
+                    });
+
+                    conn.on('close', () => {
+                        hostConnections = hostConnections.filter(c => c !== conn);
+                        if (conn.playerId && gameState.players[conn.playerId]) {
+                            delete gameState.players[conn.playerId];
+                            renderLobbyPlayers();
+                            syncHostLobbyToClients();
+                        }
+                    });
+                });
+
+                peerInstance.on('error', (err) => {
+                    console.warn("PeerJS xatosi:", err);
+                    document.getElementById('p2p-status-text').innerHTML = `<i class="fa-solid fa-triangle-exclamation text-amber-400 mr-1"></i> P2P ulanishda muammo. Lokal rejimdan foydalanish mumkin.`;
+                });
+            } catch (e) {
+                showToast("WebRTC tarmog'iga ulanib bo'lmadi", "error");
+            }
+        }
+
+        function getConfiguredTeams() {
+            const count = parseInt(document.getElementById('setup-team-count').value);
+            const list = [];
+            for (let i = 0; i < count; i++) {
+                const def = DEFAULT_TEAMS[i];
+                const nameInput = document.getElementById(`team-name-${i}`);
+                const iconInput = document.getElementById(`team-icon-${i}`);
+                list.push({
+                    ...def,
+                    name: nameInput ? (nameInput.value.trim() || def.name) : def.name,
+                    icon: iconInput ? iconInput.value : def.icon,
+                    score: 0,
+                    hp: 100,
+                    combo: 0
+                });
+            }
+            return list;
+        }
+
+        function syncHostLobbyToClients() {
+            const teams = getConfiguredTeams();
+            broadcastToClients({
+                type: 'LOBBY_STATE',
+                teams: teams,
+                players: gameState.players
+            });
+        }
+
+        function handleHostReceivedData(conn, data) {
+            if (data.type === 'JOIN') {
+                conn.playerId = data.playerId;
+                gameState.players[data.playerId] = {
+                    id: data.playerId,
+                    name: data.name || "O'quvchi",
+                    teamId: data.teamId || 't1',
+                    score: 0,
+                    isHost: false
+                };
+                playSound('buzz');
+                showToast(`${data.name} xonaga qo'shildi!`, 'success');
+                renderLobbyPlayers();
+                syncHostLobbyToClients();
+            } else if (data.type === 'SELECT_TEAM') {
+                if (gameState.players[data.playerId]) {
+                    gameState.players[data.playerId].teamId = data.teamId;
+                    renderLobbyPlayers();
+                    syncHostLobbyToClients();
+                }
+            } else if (data.type === 'SUBMIT_ANSWER') {
+                processP2PPlayerAnswer(data.playerId, data.optionIdx, data.timeLeft);
+            }
+        }
+
+        function broadcastToClients(payload) {
+            hostConnections.forEach(conn => {
+                if (conn.open) {
+                    conn.send(payload);
+                }
+            });
+        }
+
+        function renderLobbyPlayers() {
+            const listEl = document.getElementById('lobby-players-list');
+            const playersArr = Object.values(gameState.players);
+            document.getElementById('connected-players-count').textContent = `${playersArr.length} ishtirokchi`;
+
+            const teams = getConfiguredTeams();
+            listEl.innerHTML = '';
+
+            playersArr.forEach(p => {
+                const team = teams.find(t => t.id === p.teamId) || teams[0];
+                const row = document.createElement('div');
+                row.className = 'px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between text-xs';
+                row.innerHTML = `
+                    <span class="font-semibold text-white truncate">${p.name}</span>
+                    <span class="px-2 py-0.5 rounded-md bg-slate-800 font-bold" style="color: ${team.color}">
+                        ${team.icon} ${team.name}
+                    </span>
+                `;
+                listEl.appendChild(row);
+            });
+        }
+
+        // --- O'YINCHI (CLIENT) XONAGA KIRISHI ---
+        function joinP2PRoom() {
+            const nameVal = document.getElementById('join-player-name').value.trim() || `O'quvchi_${Math.floor(Math.random()*90+10)}`;
+            const codeVal = document.getElementById('join-room-code').value.trim().toUpperCase();
+
+            if (codeVal.length < 4) {
+                showToast("Iltimos, 6 xonali Xona Kodini to'liq kiriting!", "warn");
+                return;
+            }
+
+            playSound('click');
+            gameState.mode = 'p2p-client';
+            gameState.myPlayerName = nameVal;
+            gameState.roomCode = codeVal;
+
+            if (peerInstance) peerInstance.destroy();
+            peerInstance = new Peer();
+
+            showToast(`"${codeVal}" xonasiga ulanilmoqda...`, "info");
+
+            peerInstance.on('open', () => {
+                const hostPeerId = `bilimarena-${codeVal}`;
+                clientConnection = peerInstance.connect(hostPeerId);
+
+                clientConnection.on('open', () => {
+                    playSound('correct');
+                    showToast("Xonaga muvaffaqiyatli ulandingiz!", "success");
+                    document.getElementById('client-room-badge').textContent = codeVal;
+                    document.getElementById('client-player-greeting').textContent = nameVal;
+                    showScreen('client-lobby');
+
+                    clientConnection.send({
+                        type: 'JOIN',
+                        playerId: gameState.myPlayerId,
+                        name: nameVal,
+                        teamId: 't1'
+                    });
+                });
+
+                clientConnection.on('data', (data) => {
+                    handleClientReceivedData(data);
+                });
+
+                clientConnection.on('close', () => {
+                    showToast("Xona bilan aloqa uzildi.", "error");
+                    leaveToHome();
+                });
+            });
+
+            peerInstance.on('error', () => {
+                showToast("Xona topilmadi yoki kod noto'g'ri!", "error");
+            });
+        }
+
+        function handleClientReceivedData(data) {
+            if (data.type === 'LOBBY_STATE') {
+                gameState.teams = data.teams;
+                gameState.players = data.players;
+                renderClientTeamChoices();
+            } else if (data.type === 'START_BATTLE') {
+                gameState.teams = data.teams;
+                gameState.questions = data.questions;
+                gameState.timeLimit = data.timeLimit;
+                gameState.currentQIndex = 0;
+                gameState.myPersonalScore = 0;
+                setupArenaUI();
+                showScreen('arena');
+                loadQuestion(0);
+            } else if (data.type === 'SYNC_SCORE_AND_NEXT') {
+                gameState.teams = data.teams;
+                gameState.players = data.players;
+                updateArenaScoreboard();
+                if (data.nextIndex < gameState.questions.length) {
+                    loadQuestion(data.nextIndex);
+                } else {
+                    finishBattle();
+                }
+            } else if (data.type === 'SCORE_UPDATE') {
+                gameState.teams = data.teams;
+                gameState.players = data.players;
+                updateArenaScoreboard();
+            }
+        }
+
+        function renderClientTeamChoices() {
+            const box = document.getElementById('client-team-choices');
+            box.innerHTML = '';
+            const playersArr = Object.values(gameState.players);
+
+            gameState.teams.forEach(t => {
+                const isSelected = gameState.myTeamId === t.id;
+                const members = playersArr.filter(p => p.teamId === t.id);
+
+                const btn = document.createElement('button');
+                btn.className = `p-4 rounded-2xl border transition flex flex-col justify-between gap-2 ${
+                    isSelected 
+                        ? 'bg-cyan-500/15 border-arena-cyan shadow-cyan-glow' 
+                        : 'bg-slate-900/90 border-slate-800 hover:border-slate-600'
+                }`;
+                btn.onclick = () => {
+                    playSound('click');
+                    gameState.myTeamId = t.id;
+                    renderClientTeamChoices();
+                    if (clientConnection && clientConnection.open) {
+                        clientConnection.send({
+                            type: 'SELECT_TEAM',
+                            playerId: gameState.myPlayerId,
+                            teamId: t.id
+                        });
+                    }
+                };
+
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between w-full">
+                        <span class="text-2xl">${t.icon}</span>
+                        ${isSelected ? '<span class="px-2 py-0.5 rounded-full bg-arena-cyan text-arena-bg text-[10px] font-black">TANLANDI</span>' : ''}
+                    </div>
+                    <div>
+                        <p class="font-extrabold text-base text-white">${t.name}</p>
+                        <p class="text-xs text-slate-400 mt-0.5">${members.length} ta a'zo: ${members.map(m => m.name).join(', ') || 'Hali yo\'q'}</p>
+                    </div>
+                `;
+                box.appendChild(btn);
+            });
+        }
+
+        // --- 8. ASOSIY JANG ARENASI LOGIKASI ---
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function startBattle() {
+            playSound('buzz');
+            gameState.teams = getConfiguredTeams();
+            gameState.questionCount = parseInt(document.getElementById('setup-question-count').value);
+            gameState.timeLimit = parseInt(document.getElementById('setup-time-limit').value);
+
+            let pool = [];
+            if (gameState.selectedSubject === 'custom' && customQuizData.questions.length > 0) {
+                pool = customQuizData.questions;
+            } else {
+                pool = BUILTIN_SUBJECTS[gameState.selectedSubject]?.questions || BUILTIN_SUBJECTS.informatics.questions;
+            }
+
+            const shuffled = shuffleArray(pool);
+            gameState.questions = shuffled.slice(0, Math.min(gameState.questionCount, shuffled.length));
+            gameState.currentQIndex = 0;
+
+            if (gameState.mode === 'p2p-host') {
+                broadcastToClients({
+                    type: 'START_BATTLE',
+                    teams: gameState.teams,
+                    questions: gameState.questions,
+                    timeLimit: gameState.timeLimit
+                });
+            }
+
+            setupArenaUI();
+            showScreen('arena');
+            loadQuestion(0);
+        }
+
+        function setupArenaUI() {
+            const subjName = gameState.selectedSubject === 'custom' 
+                ? customQuizData.title 
+                : (BUILTIN_SUBJECTS[gameState.selectedSubject]?.name || "Bilimlar Jangi");
+            document.getElementById('arena-subject-badge').textContent = subjName;
+
+            // Lokal rejim buzzer tugmalari
+            const buzzerPanel = document.getElementById('local-buzzer-panel');
+            const p2pBanner = document.getElementById('p2p-my-team-banner');
+
+            if (gameState.mode === 'local') {
+                buzzerPanel.classList.remove('hidden');
+                p2pBanner.classList.add('hidden');
+                renderLocalBuzzerButtons();
+            } else {
+                buzzerPanel.classList.add('hidden');
+                p2pBanner.classList.remove('hidden');
+                const myTeam = gameState.teams.find(t => t.id === gameState.myTeamId) || gameState.teams[0];
+                document.getElementById('p2p-my-team-name').textContent = `${myTeam.icon} ${myTeam.name}`;
+            }
+
+            updateArenaScoreboard();
+        }
+
+        function renderLocalBuzzerButtons() {
+            const grid = document.getElementById('local-buzzer-buttons');
+            grid.innerHTML = '';
+
+            gameState.teams.forEach((team, idx) => {
+                const isSelected = gameState.activeAnsweringTeamId === team.id;
+                const btn = document.createElement('button');
+                btn.id = `buzzer-btn-${team.id}`;
+                btn.className = `p-3.5 rounded-2xl border-2 transition font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 ${
+                    isSelected 
+                        ? 'bg-amber-500 text-slate-950 border-amber-300 scale-105 shadow-gold-glow' 
+                        : 'bg-slate-900/90 text-white border-slate-700 hover:border-amber-400'
+                }`;
+                btn.onclick = () => selectLocalAnsweringTeam(team.id);
+                btn.innerHTML = `
+                    <span class="px-1.5 py-0.5 rounded bg-black/30 font-mono text-[10px]">[${idx + 1}]</span>
+                    <span>${team.icon} ${team.name}</span>
+                `;
+                grid.appendChild(btn);
+            });
+        }
+
+        function selectLocalAnsweringTeam(teamId) {
+            if (gameState.mode !== 'local' || gameState.roundLocked) return;
+            playSound('buzz');
+            gameState.activeAnsweringTeamId = teamId;
+            const team = gameState.teams.find(t => t.id === teamId);
+            document.getElementById('active-answering-team-badge').innerHTML = `Javob bermoqda: <span class="text-arena-gold font-extrabold">${team.icon} ${team.name}</span>`;
+            renderLocalBuzzerButtons();
+            enableOptionButtons(true);
+        }
+
+        // Klaviatura 1, 2, 3, 4 va A, B, C, D boshqaruvi
+        document.addEventListener('keydown', (e) => {
+            if (document.getElementById('screen-arena').classList.contains('hidden')) return;
+            if (gameState.mode === 'local' && !gameState.roundLocked) {
+                if (['1', '2', '3', '4'].includes(e.key)) {
+                    const idx = parseInt(e.key) - 1;
+                    if (gameState.teams[idx]) {
+                        selectLocalAnsweringTeam(gameState.teams[idx].id);
+                    }
+                }
+            }
+        });
+
+        function updateArenaScoreboard() {
+            const sb = document.getElementById('arena-teams-scoreboard');
+            sb.innerHTML = '';
+
+            let totalScore = 0;
+            gameState.teams.forEach(t => totalScore += Math.max(10, t.score));
+
+            const tugBar = document.getElementById('tug-of-war-bar');
+            tugBar.innerHTML = '';
+
+            // Eng yuqori balli jamoani topish
+            const sortedTeams = [...gameState.teams].sort((a, b) => b.score - a.score);
+            const leader = sortedTeams[0];
+            document.getElementById('arena-leader-indicator').textContent = leader && leader.score > 0 
+                ? `Peshqadam: ${leader.icon} ${leader.name} (${leader.score})` 
+                : "Muvozanat";
+
+            gameState.teams.forEach(team => {
+                const card = document.createElement('div');
+                card.id = `team-score-card-${team.id}`;
+                card.className = `p-3.5 rounded-2xl bg-slate-950/90 border border-slate-800 flex flex-col justify-between transition`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-xs sm:text-sm text-white truncate">${team.icon} ${team.name}</span>
+                        ${team.combo >= 2 ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 text-[10px] font-black">🔥 ${team.combo}x</span>` : ''}
+                    </div>
+                    <div class="mt-2 flex items-baseline justify-between">
+                        <span class="text-xl sm:text-2xl font-black font-mono" style="color: ${team.color}">${team.score}</span>
+                        <span class="text-[10px] text-slate-400">ball</span>
+                    </div>
+                `;
+                sb.appendChild(card);
+
+                // Arqon tortish segmenti
+                const widthPct = (Math.max(10, team.score) / totalScore) * 100;
+                const seg = document.createElement('div');
+                seg.className = 'h-full rounded-full tug-bar-transition';
+                seg.style.width = `${widthPct}%`;
+                seg.style.backgroundColor = team.color;
+                tugBar.appendChild(seg);
+            });
+
+            if (gameState.mode !== 'local') {
+                document.getElementById('p2p-my-personal-score').textContent = `Shaxsiy hissa: ${gameState.myPersonalScore} ball`;
+            }
+        }
+
+        function loadQuestion(index) {
+            clearInterval(gameState.timerInterval);
+            gameState.currentQIndex = index;
+            gameState.roundLocked = false;
+            gameState.hasAnsweredCurrentQ = false;
+            gameState.activeAnsweringTeamId = null;
+
+            const qObj = gameState.questions[index];
+            document.getElementById('arena-q-progress').textContent = `Savol ${index + 1} / ${gameState.questions.length}`;
+            document.getElementById('arena-question-text').textContent = qObj.q;
+
+            const codeEl = document.getElementById('arena-code-block');
+            if (qObj.code) {
+                codeEl.textContent = qObj.code;
+                codeEl.classList.remove('hidden');
+            } else {
+                codeEl.classList.add('hidden');
+            }
+
+            document.getElementById('arena-round-feedback').classList.add('hidden');
+
+            if (gameState.mode === 'local') {
+                document.getElementById('active-answering-team-badge').textContent = "Avval jamoa tugmasini bosing (1-4)";
+                renderLocalBuzzerButtons();
+            }
+
+            // Variantlarni chizish
+            const optGrid = document.getElementById('arena-options-grid');
+            optGrid.innerHTML = '';
+            const letters = ['A', 'B', 'C', 'D'];
+
+            qObj.options.forEach((optText, idx) => {
+                const btn = document.createElement('button');
+                btn.className = 'arena-opt-btn p-4 sm:p-5 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 hover:border-arena-cyan text-left transition flex items-center gap-3.5 group';
+                btn.onclick = () => handleOptionClick(idx);
+                btn.innerHTML = `
+                    <span class="w-9 h-9 rounded-xl bg-slate-800 group-hover:bg-arena-cyan group-hover:text-arena-bg text-arena-cyan font-mono font-black text-sm flex items-center justify-center shrink-0 transition">
+                        ${letters[idx]}
+                    </span>
+                    <span class="text-sm sm:text-base font-semibold text-slate-100">${optText}</span>
+                `;
+                optGrid.appendChild(btn);
+            });
+
+            // Lokal rejimda avval buzzer bosilishi kerak
+            if (gameState.mode === 'local') {
+                enableOptionButtons(false);
+            }
+
+            // Taymerni ishga tushirish
+            gameState.timerValue = gameState.timeLimit;
+            document.getElementById('arena-timer').textContent = `${gameState.timerValue}s`;
+            document.getElementById('arena-timer').className = "font-mono font-black text-lg text-white";
+
+            gameState.timerInterval = setInterval(() => {
+                gameState.timerValue--;
+                const timerEl = document.getElementById('arena-timer');
+                timerEl.textContent = `${gameState.timerValue}s`;
+                if (gameState.timerValue <= 5) {
+                    timerEl.className = "font-mono font-black text-lg text-rose-400 animate-pulse";
+                }
+                if (gameState.timerValue <= 0) {
+                    clearInterval(gameState.timerInterval);
+                    handleTimeExpired();
+                }
+            }, 1000);
+        }
+
+        function enableOptionButtons(enabled) {
+            document.querySelectorAll('.arena-opt-btn').forEach(btn => {
+                btn.disabled = !enabled;
+                if (!enabled) {
+                    btn.classList.add('opacity-60', 'cursor-not-allowed');
+                } else {
+                    btn.classList.remove('opacity-60', 'cursor-not-allowed');
+                }
+            });
+        }
+
+        function handleOptionClick(selectedIdx) {
+            if (gameState.roundLocked) return;
+
+            if (gameState.mode === 'local') {
+                if (!gameState.activeAnsweringTeamId) {
+                    showToast("Avval javob beruvchi jamoa tugmasini bosing!", "warn");
+                    return;
+                }
+                processLocalAnswer(selectedIdx);
+            } else if (gameState.mode === 'p2p-host') {
+                if (gameState.hasAnsweredCurrentQ) return;
+                gameState.hasAnsweredCurrentQ = true;
+                enableOptionButtons(false);
+                processP2PPlayerAnswer(gameState.myPlayerId, selectedIdx, gameState.timerValue);
+                showToast("Javobingiz qabul qilindi! Boshqalar kutilmoqda...", "info");
+            } else if (gameState.mode === 'p2p-client') {
+                if (gameState.hasAnsweredCurrentQ) return;
+                gameState.hasAnsweredCurrentQ = true;
+                enableOptionButtons(false);
+                if (clientConnection && clientConnection.open) {
+                    clientConnection.send({
+                        type: 'SUBMIT_ANSWER',
+                        playerId: gameState.myPlayerId,
+                        optionIdx: selectedIdx,
+                        timeLeft: gameState.timerValue
+                    });
+                }
+                showToast("Javob yuborildi!", "success");
+            }
+        }
+
+        function processLocalAnswer(selectedIdx) {
+            gameState.roundLocked = true;
+            clearInterval(gameState.timerInterval);
+
+            const qObj = gameState.questions[gameState.currentQIndex];
+            const isCorrect = selectedIdx === qObj.correct;
+            const team = gameState.teams.find(t => t.id === gameState.activeAnsweringTeamId);
+
+            let earnedPoints = 0;
+            if (isCorrect) {
+                team.combo++;
+                const speedBonus = Math.round((gameState.timerValue / gameState.timeLimit) * 50);
+                const multiplier = team.combo >= 2 ? 2 : 1;
+                earnedPoints = (100 + speedBonus) * multiplier;
+                team.score += earnedPoints;
+                playSound('correct');
+            } else {
+                team.combo = 0;
+                playSound('wrong');
+                const card = document.getElementById(`team-score-card-${team.id}`);
+                if (card) card.classList.add('hit-shake');
+            }
+
+            highlightAnswers(selectedIdx, qObj.correct);
+            updateArenaScoreboard();
+
+            const fb = document.getElementById('arena-round-feedback');
+            const fbText = document.getElementById('arena-feedback-text');
+            fb.classList.remove('hidden');
+
+            if (isCorrect) {
+                fb.className = 'p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+                fbText.innerHTML = `<p class="font-extrabold text-emerald-400">🎯 ${team.icon} ${team.name} TO'G'RI TOPDI! (+${earnedPoints} ball ${team.combo >= 2 ? '• SUPER ZARBA 2x!' : ''})</p><p class="text-xs text-slate-300 mt-1">${qObj.exp}</p>`;
+            } else {
+                fb.className = 'p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+                fbText.innerHTML = `<p class="font-extrabold text-rose-400">❌ ${team.icon} ${team.name} xato javob berdi!</p><p class="text-xs text-slate-300 mt-1">${qObj.exp}</p>`;
+            }
+
+            const nextBtn = document.getElementById('arena-next-q-btn');
+            nextBtn.innerHTML = gameState.currentQIndex === gameState.questions.length - 1 
+                ? 'Yakuniy Natijalar <i class="fa-solid fa-trophy ml-1.5"></i>' 
+                : 'Keyingi Savol <i class="fa-solid fa-forward ml-1.5"></i>';
+        }
+
+        function processP2PPlayerAnswer(playerId, selectedIdx, timeLeft) {
+            const player = gameState.players[playerId];
+            if (!player) return;
+            const qObj = gameState.questions[gameState.currentQIndex];
+            const isCorrect = selectedIdx === qObj.correct;
+
+            if (isCorrect) {
+                const pts = 100 + Math.round((timeLeft / gameState.timeLimit) * 50);
+                player.score = (player.score || 0) + pts;
+                if (playerId === gameState.myPlayerId) {
+                    gameState.myPersonalScore = player.score;
+                    playSound('correct');
+                }
+                const team = gameState.teams.find(t => t.id === player.teamId);
+                if (team) {
+                    team.score += pts;
+                    team.combo++;
+                }
+            } else {
+                if (playerId === gameState.myPlayerId) playSound('wrong');
+            }
+
+            updateArenaScoreboard();
+            broadcastToClients({
+                type: 'SCORE_UPDATE',
+                teams: gameState.teams,
+                players: gameState.players
+            });
+
+            // Host uchun raund feedbackni ko'rsatish imkoniyati
+            if (gameState.mode === 'p2p-host') {
+                const fb = document.getElementById('arena-round-feedback');
+                const fbText = document.getElementById('arena-feedback-text');
+                fb.classList.remove('hidden');
+                fb.className = 'p-4 rounded-2xl bg-cyan-500/15 border border-cyan-500/40 text-cyan-100 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+                fbText.innerHTML = `<p class="font-bold text-arena-cyan">O'quvchilar javob yubormoqda... Barcha javob bergach keyingi savolga o'ting.</p><p class="text-xs text-slate-300 mt-1">To'g'ri javob: <b>${qObj.options[qObj.correct]}</b> — ${qObj.exp}</p>`;
+            }
+        }
+
+        function handleTimeExpired() {
+            if (gameState.roundLocked) return;
+            gameState.roundLocked = true;
+            playSound('wrong');
+            const qObj = gameState.questions[gameState.currentQIndex];
+            highlightAnswers(-1, qObj.correct);
+
+            const fb = document.getElementById('arena-round-feedback');
+            const fbText = document.getElementById('arena-feedback-text');
+            fb.classList.remove('hidden');
+            fb.className = 'p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+            fbText.innerHTML = `<p class="font-extrabold text-amber-400">⏰ Vaqt tugadi!</p><p class="text-xs text-slate-300 mt-1">${qObj.exp}</p>`;
+        }
+
+        function highlightAnswers(selectedIdx, correctIdx) {
+            const buttons = document.querySelectorAll('.arena-opt-btn');
+            buttons.forEach((btn, idx) => {
+                btn.disabled = true;
+                if (idx === correctIdx) {
+                    btn.className = 'arena-opt-btn p-4 sm:p-5 rounded-2xl bg-emerald-500/20 border-2 border-emerald-400 text-left flex items-center gap-3.5 shadow-lg';
+                } else if (idx === selectedIdx) {
+                    btn.className = 'arena-opt-btn p-4 sm:p-5 rounded-2xl bg-rose-500/20 border-2 border-rose-500 text-left flex items-center gap-3.5 opacity-80';
+                } else {
+                    btn.className = 'arena-opt-btn p-4 sm:p-5 rounded-2xl bg-slate-900/40 border border-slate-800 text-left flex items-center gap-3.5 opacity-45';
+                }
+            });
+        }
+
+        function nextQuestion() {
+            playSound('click');
+            const nextIdx = gameState.currentQIndex + 1;
+
+            if (gameState.mode === 'p2p-host') {
+                broadcastToClients({
+                    type: 'SYNC_SCORE_AND_NEXT',
+                    teams: gameState.teams,
+                    players: gameState.players,
+                    nextIndex: nextIdx
+                });
+            }
+
+            if (nextIdx < gameState.questions.length) {
+                loadQuestion(nextIdx);
+            } else {
+                finishBattle();
+            }
+        }
+
+        function confirmAbortBattle() {
+            clearInterval(gameState.timerInterval);
+            finishBattle();
+        }
+
+        // --- 9. YAKUNIY NATIJALAR VA G'OLIB PODIUMI ---
+        function finishBattle() {
+            clearInterval(gameState.timerInterval);
+            playSound('victory');
+
+            const sortedTeams = [...gameState.teams].sort((a, b) => b.score - a.score);
+            const champion = sortedTeams[0];
+
+            document.getElementById('winner-team-title').innerHTML = `${champion.icon} ${champion.name} G'olib!`;
+            document.getElementById('winner-team-subtitle').textContent = `Jami ${champion.score} ball bilan bilimlar arenasida mutlaq ustunlikka erishdi!`;
+
+            const rankingEl = document.getElementById('final-teams-ranking');
+            rankingEl.innerHTML = '';
+
+            sortedTeams.forEach((team, idx) => {
+                const medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `${idx + 1}.`));
+                const row = document.createElement('div');
+                row.className = `p-4 rounded-2xl border flex items-center justify-between ${
+                    idx === 0 
+                        ? 'bg-amber-500/15 border-amber-400 shadow-gold-glow' 
+                        : 'bg-slate-900/80 border-slate-800'
+                }`;
+                row.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <span class="text-2xl">${medal}</span>
+                        <div>
+                            <p class="font-extrabold text-base sm:text-lg text-white">${team.icon} ${team.name}</p>
+                            <p class="text-xs text-slate-400">${idx === 0 ? 'Arena Chempioni' : 'Faol ishtirokchi jamoa'}</p>
+                        </div>
+                    </div>
+                    <span class="text-xl sm:text-2xl font-black font-mono" style="color: ${team.color}">${team.score} ball</span>
+                `;
+                rankingEl.appendChild(row);
+            });
+
+            // P2P rejimda MVP aniqlash
+            const mvpBox = document.getElementById('mvp-player-box');
+            const playersArr = Object.values(gameState.players);
+            if (gameState.mode !== 'local' && playersArr.length > 0) {
+                const mvp = [...playersArr].sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+                if (mvp && mvp.score > 0) {
+                    mvpBox.classList.remove('hidden');
+                    document.getElementById('mvp-player-name').textContent = `${mvp.name} — ${mvp.score} ball`;
+                } else {
+                    mvpBox.classList.add('hidden');
+                }
+            } else {
+                mvpBox.classList.add('hidden');
+            }
+
+            showScreen('results');
+        }
+
+        function rematchSameSettings() {
+            playSound('click');
+            if (gameState.mode === 'p2p-client') {
+                showToast("Qayta jangni faqat Sardor (Host) boshlay oladi", "info");
+                return;
+            }
+            startBattle();
+        }
+
+        function copyRoomLink() {
+            const url = `${window.location.origin}${window.location.pathname}?room=${gameState.roomCode}`;
+            const temp = document.createElement('textarea');
+            temp.value = url;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            playSound('click');
+            showToast("Xona havolasi nusxalandi! O'quvchilarga yuboring.", "success");
+        }
+
+        // --- 10. O'Z SAVOLLARIMNI QO'SHISH (CUSTOM QUIZ EDITOR) ---
+        function renderCustomEditor() {
+            document.getElementById('custom-quiz-title').value = customQuizData.title;
+            document.getElementById('custom-q-count').textContent = customQuizData.questions.length;
+
+            const list = document.getElementById('custom-questions-list');
+            list.innerHTML = '';
+
+            if (customQuizData.questions.length === 0) {
+                list.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">Hozircha maxsus savollar qo'shilmagan. Chap tarafdagi formadan foydalaning.</p>`;
+                return;
+            }
+
+            customQuizData.questions.forEach((item, idx) => {
+                const div = document.createElement('div');
+                div.className = 'p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-start justify-between gap-2 text-xs';
+                div.innerHTML = `
+                    <div>
+                        <p class="font-bold text-white">${idx + 1}. ${item.q}</p>
+                        <p class="text-emerald-400 mt-1">To'g'ri: ${item.options[item.correct]}</p>
+                    </div>
+                    <button onclick="deleteCustomQuestion(${idx})" class="text-rose-400 hover:text-rose-300 p-1">
+                        <i class="fa-solid fa-trash"></i>
+                    </button>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        function addCustomQuestion() {
+            const title = document.getElementById('custom-quiz-title').value.trim() || "Maxsus Dars";
+            const qText = document.getElementById('custom-q-text').value.trim();
+            const opts = [
+                document.getElementById('custom-opt-0').value.trim(),
+                document.getElementById('custom-opt-1').value.trim(),
+                document.getElementById('custom-opt-2').value.trim(),
+                document.getElementById('custom-opt-3').value.trim()
+            ];
+            const correct = parseInt(document.getElementById('custom-correct-idx').value);
+            const exp = document.getElementById('custom-q-exp').value.trim() || "To'g'ri javob tanlandi.";
+
+            if (!qText || opts.some(o => !o)) {
+                showToast("Savol matni va barcha 4 ta variantni to'ldiring!", "warn");
+                return;
+            }
+
+            customQuizData.title = title;
+            customQuizData.questions.push({ q: qText, code: null, options: opts, correct, exp });
+            localStorage.setItem('bilim_arena_custom_quiz', JSON.stringify(customQuizData));
+
+            // Formani tozalash
+            document.getElementById('custom-q-text').value = '';
+            for (let i = 0; i < 4; i++) document.getElementById(`custom-opt-${i}`).value = '';
+            document.getElementById('custom-q-exp').value = '';
+
+            playSound('correct');
+            showToast("Savol muvaffaqiyatli qo'shildi!", "success");
+            renderCustomEditor();
+        }
+
+        function deleteCustomQuestion(idx) {
+            customQuizData.questions.splice(idx, 1);
+            localStorage.setItem('bilim_arena_custom_quiz', JSON.stringify(customQuizData));
+            playSound('click');
+            renderCustomEditor();
+        }
+
+        function clearCustomQuestions() {
+            customQuizData.questions = [];
+            localStorage.setItem('bilim_arena_custom_quiz', JSON.stringify(customQuizData));
+            playSound('click');
+            renderCustomEditor();
+            showToast("Maxsus savollar tozalandi", "info");
+        }
+
+        function exportCustomQuizJSON() {
+            if (customQuizData.questions.length === 0) {
+                showToast("Eksport qilish uchun kamida 1 ta savol qo'shing!", "warn");
+                return;
+            }
+            const blob = new Blob([JSON.stringify(customQuizData, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'bilim-arena-savollar.json';
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast("JSON fayl yuklab olindi!", "success");
+        }
+
+        function importCustomQuizJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (parsed && Array.isArray(parsed.questions)) {
+                        customQuizData = parsed;
+                        localStorage.setItem('bilim_arena_custom_quiz', JSON.stringify(customQuizData));
+                        renderCustomEditor();
+                        showToast(`${parsed.questions.length} ta savol muvaffaqiyatli yuklandi!`, "success");
+                    } else {
+                        showToast("Noto'g'ri JSON formati!", "error");
+                    }
+                } catch (err) {
+                    showToast("Faylni o'qishda xatolik!", "error");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function shareCustomQuizUrl() {
+            if (customQuizData.questions.length === 0) {
+                showToast("Avval kamida 1 ta savol qo'shing!", "warn");
+                return;
+            }
+            const encoded = btoa(encodeURIComponent(JSON.stringify(customQuizData)));
+            const shareUrl = `${window.location.origin}${window.location.pathname}?quiz=${encoded}`;
+            const temp = document.createElement('textarea');
+            temp.value = shareUrl;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            playSound('correct');
+            showToast("Tayyor savollar havolasi nusxalandi! Endi uni boshqalarga yuborishingiz mumkin.", "success");
+        }
+
+        // --- 11. SAHIFA YUKLANGANDA URL PARAMETRLARINI TEKSHIRISH ---
+        window.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+
+            // URL orqali tayyor savollar to'plami kelsa
+            const quizParam = params.get('quiz');
+            if (quizParam) {
+                try {
+                    const decoded = JSON.parse(decodeURIComponent(atob(quizParam)));
+                    if (decoded && Array.isArray(decoded.questions)) {
+                        customQuizData = decoded;
+                        localStorage.setItem('bilim_arena_custom_quiz', JSON.stringify(customQuizData));
+                        gameState.selectedSubject = 'custom';
+                        document.getElementById('shared-quiz-banner').classList.remove('hidden');
+                        showToast(`"${decoded.title}" savollar to'plami yuklandi!`, "success");
+                    }
+                } catch (e) { console.warn("URL quiz decode xatosi"); }
+            }
+
+            // URL orqali xona kodi kelsa (?room=ABCDEF)
+            const roomParam = params.get('room');
+            if (roomParam) {
+                document.getElementById('join-room-code').value = roomParam.toUpperCase();
+                showToast(`"${roomParam.toUpperCase()}" xonasi aniqlandi! Ismingizni yozib kirish tugmasini bosing.`, "info");
+            }
+        });
+    </script>
+</body>
+</html>
